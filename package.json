@@ -16,6 +16,9 @@
     "test": "node scripts/build.mjs && node scripts/build-server.mjs && node tests/run.mjs && node tests/server.mjs",
     "test:ui": "node scripts/build.mjs && node tests/run.mjs",
     "test:server": "node scripts/build.mjs && node scripts/build-server.mjs && node tests/server.mjs",
+    "proto": "node prototypes/bab-al-yemen/build.mjs --serve",
+    "proto:shots": "node prototypes/bab-al-yemen/build.mjs --shots --gpu --dgpu",
+    "proto:perf": "node prototypes/bab-al-yemen/build.mjs && node prototypes/bab-al-yemen/perf.mjs --dgpu",
     "dev:vite": "vite",
     "build:vite": "vite build"
   },
@@ -26,15 +29,16 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.0",
+    "@types/node": "^22.0.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.0.0",
     "esbuild": "^0.28.0",
     "playwright": "^1.55.0",
     "tailwindcss": "^4.1.0",
+    "three": "^0.187.0",
     "typescript": "^5.9.0",
-    "vite": "^7.0.0",
-    "@types/node": "^22.0.0"
+    "vite": "^7.0.0"
   },
   "engines": {
     "node": ">=18.18"
