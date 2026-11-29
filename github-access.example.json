@@ -1,0 +1,14 @@
+{
+  "_comment": "انسخ هذا الملف إلى github-access.json وعدّل ما تريد فقط. الموظف غير المذكور يأخذ صلاحيات قسمه الافتراضية. القدرات: read, comment, issues, code, review. paths أنماط glob للملفات المسموح بتعديلها. repos اختيارية لتقييد الموظف بمستودعات محددة من GITHUB_REPOS.",
+  "agents": {
+    "omar": { "can": ["read", "comment", "issues", "code"], "paths": ["src/**", "public/**", "**/*.md"] },
+    "reem": { "can": ["read", "comment", "issues", "code"], "paths": ["server/**", "api/**", "db/**", "**/*.md"] },
+    "yousef": { "can": ["read", "comment", "issues", "code"], "paths": ["tests/**", "**/*.test.*", "**/*.spec.*"] },
+    "ziad": { "can": ["read", "comment", "issues", "code", "review"], "paths": ["**"] },
+    "karim": { "can": ["read", "comment", "issues", "code"], "paths": ["design/**", "src/**/*.css", "public/**"] },
+    "majed": { "can": ["read", "comment", "issues", "code"], "paths": ["docs/**", "content/**", "blog/**"] },
+    "sara": { "can": ["read", "comment", "issues"] },
+    "khaled": { "can": ["read"] },
+    "jood": { "can": [] }
+  }
+}

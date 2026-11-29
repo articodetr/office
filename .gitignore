@@ -1,0 +1,11 @@
+node_modules
+dist
+dist-single
+.dev
+tests/screenshots
+tests/tmp
+*.log
+.DS_Store
+server-dist
+data
+.env
