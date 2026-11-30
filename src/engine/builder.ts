@@ -29,15 +29,19 @@ export interface PartOpts {
 const tmp = mat4.create();
 
 export class Builder {
-  constructor(public layer: Layer) {}
+  /** `tone` recolours named colours (see theme.ts); colours passed as numbers are used as they are. */
+  constructor(public layer: Layer, private tone?: (hex: string) => string) {}
+  private col(c: string | Vec3): Vec3 {
+    return col(typeof c === 'string' && this.tone ? this.tone(c) : c);
+  }
   /** centre-positioned part */
   part(g: GeomId, x: number, y: number, z: number, w: number, h: number, d: number, color: string | Vec3, o: PartOpts = {}) {
     mat4.fromRT(tmp, x, y, z, o.rx ?? 0, o.ry ?? 0, o.rz ?? 0);
-    this.layer.get(g).push(tmp, w, h, d, col(color), o.alpha ?? 1, o.r ?? 0, o.mat ?? MAT.std, o.p1 ?? 0, o.p2 ?? 0, o.emissive ?? 0, o.seed ?? 0, o.act ?? 0);
+    this.layer.get(g).push(tmp, w, h, d, this.col(color), o.alpha ?? 1, o.r ?? 0, o.mat ?? MAT.std, o.p1 ?? 0, o.p2 ?? 0, o.emissive ?? 0, o.seed ?? 0, o.act ?? 0);
   }
   /** push with an explicit matrix */
   raw(g: GeomId, m: Float32Array, w: number, h: number, d: number, color: string | Vec3, o: PartOpts = {}) {
-    this.layer.get(g).push(m, w, h, d, col(color), o.alpha ?? 1, o.r ?? 0, o.mat ?? MAT.std, o.p1 ?? 0, o.p2 ?? 0, o.emissive ?? 0, o.seed ?? 0, o.act ?? 0);
+    this.layer.get(g).push(m, w, h, d, this.col(color), o.alpha ?? 1, o.r ?? 0, o.mat ?? MAT.std, o.p1 ?? 0, o.p2 ?? 0, o.emissive ?? 0, o.seed ?? 0, o.act ?? 0);
   }
 }
 

@@ -8,7 +8,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { HQ, buildBackdrop, buildCity } from './city.js';
+import { HQ, buildBackdrop, buildCity } from '../../../src/world/city.js';
 
 const qs = new URLSearchParams(location.search);
 const QUALITY = qs.get('q') === 'low' ? 'low' : 'high';
@@ -230,7 +230,8 @@ function setShot(id, snap = false) {
   shotId = id;
   userMoved = false;
   cutaway = !!s.cut;
-  city.hq.front.visible = city.hq.top.visible = city.ne.visible = !cutaway;
+  city.hq.front.visible = city.hq.top.visible = !cutaway;
+  city.setCutaway(cutaway ? 1 : 0); // bit 0 = the houses towards the north-east camera
   city.roomLights.forEach((l, i) => (l.visible = cutaway && (HIGH || i < 2)));
   grade.uniforms.uTilt.value = s.ortho ? Math.max(concept.tilt, id === 'diorama' ? 0.55 : 0) * (id === 'office' ? 0.55 : 1) : 0;
   document.querySelectorAll('[data-shot]').forEach((b) => b.classList.toggle('on', b.dataset.shot === id));

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { OfficeEngine } from '../engine/engine';
 import { app } from '../sim/controller';
+import { SCENE } from '../sim/scene';
 import { connectServer } from '../sim/serverBridge';
 import { store, useStore } from '../sim/store';
 import { SceneOverlay } from './SceneOverlay';
@@ -14,6 +15,7 @@ export function Stage({ children }: { children?: ReactNode }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [engine, setEngine] = useState<OfficeEngine | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [scene, setScene] = useState(SCENE);
   const { recording, aspect, quality, alert, hideCursor } = useStore((s) => ({
     recording: s.ui.recording,
     aspect: s.ui.aspect,
@@ -33,7 +35,15 @@ export function Stage({ children }: { children?: ReactNode }) {
     if (!canvasRef.current) return;
     let e: OfficeEngine | null = null;
     try {
-      e = new OfficeEngine(canvasRef.current);
+      try {
+        e = new OfficeEngine(canvasRef.current, SCENE);
+      } catch (err) {
+        if (SCENE === 'classic') throw err;
+        // the Sana'a world needs more from the graphics card; the classic office still runs everywhere
+        console.warn('[articode] Bab Al-Yemen world could not start, falling back to the classic office', err);
+        e = new OfficeEngine(canvasRef.current, 'classic');
+        setScene('classic');
+      }
       app.engine = e;
       (window as any).__articode = e;
       (window as any).__articodeStore = store;
@@ -59,7 +69,8 @@ export function Stage({ children }: { children?: ReactNode }) {
   return (
     <div className={'fixed inset-0 grid place-items-center bg-black ' + (hideCursor ? 'hide-cursor' : '')}>
       <div
-        className="stage stage-bg relative overflow-hidden"
+        className={'stage relative overflow-hidden ' + (scene === 'sanaa' ? 'stage-bg-sanaa' : 'stage-bg')}
+        data-scene={scene}
         style={{ width: box.w, height: box.h, transition: 'width .5s cubic-bezier(.2,.8,.2,1), height .5s cubic-bezier(.2,.8,.2,1)' }}
         data-testid="stage"
       >

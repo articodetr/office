@@ -1,18 +1,40 @@
 // Procedural Old-Sana'a blockout: Bab Al-Yemen, the city wall, tower houses, a souq street,
 // the ArtiCode building and its office floor. Layout is an artistic composition, NOT a survey of the real district.
+// Used by the app (src/engine3) and by the concept prototype (prototypes/bab-al-yemen).
 import * as THREE from 'three';
 import * as TX from './textures.js';
-import { AGENTS } from '../../../src/data/agents.ts';
-import { DEPARTMENTS } from '../../../src/data/departments.ts';
-import { ROOMS, desks, meetingHead, meetingSeats, seats } from '../../../src/data/layout.ts';
+import { buildCrowd } from './crowd';
+import { AGENTS } from '../data/agents';
+import { DEPARTMENTS } from '../data/departments';
+import { ROOMS, desks, meetingHead, meetingSeats, seats } from '../data/layout';
 
 /** ArtiCode building: the existing 26 x 20 m office floor, rotated so the CEO corner overlooks the gate. */
 export const HQ = { cx: 16.0, cz: -21.1, w: 21, d: 27, y0: 4.2 };
-const FH = 3.1; // storey height
+/** Where the office floor (the engine's own coordinates) sits in the city: position and turn about the vertical axis. */
+export const OFFICE_IN_CITY = { x: HQ.cx, y: HQ.y0 + 0.19, z: HQ.cz, ry: Math.PI / 2 };
+export const FH = 3.1; // storey height
 
 const WHITE = new THREE.Color(1, 1, 1);
-const C = (h) => new THREE.Color(h);
-const WOOD = C('#5a3b26'), BURLAP = C('#b79a6c');
+export const C = (h) => new THREE.Color(h);
+export const WOOD = C('#5a3b26');
+const BURLAP = C('#b79a6c');
+
+/**
+ * Houses are grouped by which diagonal camera directions they stand towards, seen from the HQ, so a cut-away
+ * view can hide exactly the ones between the camera and the office. Bit k = towards diagonal k (city x, z).
+ */
+export const DIAGONALS = [[1, -1], [1, 1], [-1, 1], [-1, -1]];
+export function sectorMask(x, z) {
+  let m = 0;
+  DIAGONALS.forEach(([dx, dz], k) => {
+    if ((x - HQ.cx) * dx + (z - HQ.cz) * dz > 4) m |= 1 << k;
+  });
+  return m;
+}
+/** Horizontal distance from a point to the HQ footprint. */
+function hqDistance(x, z) {
+  return Math.hypot(Math.max(Math.abs(x - HQ.cx) - HQ.w / 2, 0), Math.max(Math.abs(z - HQ.cz) - HQ.d / 2, 0));
+}
 const TINTS = ['#ffffff', '#f3e3d2', '#ead4be', '#fff2e2', '#dcc7b3', '#f7dcc4'].map(C);
 const DRESS = ['#f2c230', '#e0731c', '#d92b2b', '#2456c9', '#1f9d4a', '#7a2fb5', '#e84f8a', '#19a7a0'].map(C);
 const SPICE = ['#d9a321', '#b3361f', '#8a5a2b', '#5f7a2f', '#e0c9a0', '#c96f1e'];
@@ -34,7 +56,7 @@ function mtx(x, y, z, sx, sy, sz, ry = 0, rx = 0, rz = 0) {
   return _m.compose(_p.set(x, y, z), _q, _s.set(sx, sy, sz));
 }
 
-const G = {
+export const G = {
   box: new THREE.BoxGeometry(1, 1, 1),
   cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 18),
   taper: new THREE.CylinderGeometry(0.36, 0.5, 1, 12),
@@ -57,12 +79,20 @@ const G = {
 };
 
 // ---------------------------------------------------------------- materials
+/**
+ * World → city frame for box-mapped textures. Identity in the prototype, where the city stands at the origin.
+ * The app keeps the office at the origin and moves the city instead, so it stores the office → city transform here
+ * and brick courses, storey lines and paving keep the alignment they were drawn for.
+ */
+export const BOX_FRAME = { value: new THREE.Matrix4() };
+
 /** Texture coordinates from world position, so one tiling texture fits boxes of any size. */
 function boxMapped(mat, sx, sy = sx) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uBoxScale = { value: new THREE.Vector2(sx, sy) };
+    sh.uniforms.uBoxFrame = BOX_FRAME;
     sh.vertexShader =
-      'uniform vec2 uBoxScale;\n' +
+      'uniform vec2 uBoxScale;\nuniform mat4 uBoxFrame;\n' +
       sh.vertexShader.replace(
         /}\s*$/,
         `
@@ -72,8 +102,8 @@ function boxMapped(mat, sx, sy = sx) {
     wpB = instanceMatrix * wpB;
     wnB = mat3(instanceMatrix) * wnB;
   #endif
-  wpB = modelMatrix * wpB;
-  wnB = normalize(mat3(modelMatrix) * wnB);
+  wpB = uBoxFrame * (modelMatrix * wpB);
+  wnB = normalize(mat3(uBoxFrame) * (mat3(modelMatrix) * wnB));
   vec2 buv = abs(wnB.y) > 0.6 ? wpB.xz : (abs(wnB.x) > abs(wnB.z) ? vec2(wpB.z, wpB.y) : vec2(wpB.x, wpB.y));
   #ifdef USE_MAP
     vMapUv = buv * uBoxScale;
@@ -160,6 +190,9 @@ export function makeMaterials() {
     friezeCyl: std({ map: rep(TX.friezeTex(0), 14, 1), roughness: 0.86 }),
     minaret: std({ map: rep(TX.minaretTex(), 3, 2), roughness: 0.9 }),
     flag: std({ map: TX.flagTex(), side: THREE.DoubleSide, roughness: 0.9 }),
+    carved: bandMapped(std({ map: TX.carvedTex(), roughness: 0.6 })),
+    lattice: bandMapped(std({ map: TX.latticeTex(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.7 })),
+    lantern: std({ color: '#ffe6bd', emissive: '#ffb45e', emissiveIntensity: 1.5, roughness: 0.5 }),
     signMats: [],
   };
 }
@@ -193,14 +226,17 @@ class Batch {
     if (this.o.color) mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.c), 3);
     mesh.castShadow = this.o.cast !== false;
     mesh.receiveShadow = true;
+    // see-through and additive surfaces must stay out of the ambient-occlusion depth pre-pass
+    if (this.o.noAO || this.mat.transparent) mesh.userData.noAO = true;
     mesh.computeBoundingSphere();
     parent.add(mesh);
   }
 }
 
-function makeBatches(M) {
+/** One set of instanced batches. Everything in a set is drawn into `set.group`, so a set can be hidden as a whole. */
+export function makeBatches(M) {
   const b = (geo, mat, o) => new Batch(geo, mat, o);
-  return {
+  const set = {
     brick: b(G.box, M.brick, { color: true }),
     lod: b(G.box, M.lod, { color: true }),
     stone: b(G.box, M.stone),
@@ -231,15 +267,22 @@ function makeBatches(M) {
     qamIn: M.qamIn.map((m) => b(G.half, m, { cast: false })),
     caustic: M.caustic.map((m) => b(G.half, m, { cast: false })),
     merlon: b(G.merlon, M.plaster),
-    glass: b(G.box, M.glass, { cast: false }),
+    glass: b(G.box, M.glass, { cast: false, noAO: true }),
+    carved: b(G.box, M.carved, { rep: true }),
+    lattice: b(G.box, M.lattice, { rep: true, cast: false }),
+    lantern: b(G.box, M.lantern, { cast: false }),
     screen: b(G.box, M.screen, { color: true, cast: false }),
   };
+  // not enumerable: `finish` walks the batches with Object.values
+  Object.defineProperty(set, 'group', { value: new THREE.Group() });
+  return set;
 }
-function finish(B, parent) {
-  for (const v of Object.values(B)) (Array.isArray(v) ? v : [v]).forEach((x) => x.build(parent));
+export function finish(B, parent) {
+  for (const v of Object.values(B)) (Array.isArray(v) ? v : [v]).forEach((x) => x.build(B.group));
+  parent.add(B.group);
 }
 
-function mesh(parent, geo, mat, x, y, z, cast = true) {
+export function mesh(parent, geo, mat, x, y, z, cast = true) {
   const m = new THREE.Mesh(geo, mat);
   m.position.set(x, y, z);
   m.castShadow = cast;
@@ -340,7 +383,7 @@ function entranceAt(ctx, B, f, u, y0) {
   [x, z] = f.at(u, 0.13);
   B.qamLit[0].add(x, y0 + 2.6, z, 1.05, 0.9, 1, f.yaw);
   [x, z] = f.at(u, 0.24);
-  ctx.logo(x, y0 + 4.2, z, 4.6, 1.15, f.yaw);
+  ctx.logo(x, y0 + 4.2, z, 4.6, 1.15, f.yaw, B.group);
   [x, z] = f.at(u, 0.5);
   B.stone.add(x, y0 + 0.1, z, 3.2, 0.2, 1.0, f.yaw);
   ctx.entrance = f.at(u, 2.4);
@@ -360,7 +403,7 @@ function shopRow(ctx, B, f, y0, R, entrance) {
     [x, z] = f.at(u, 0.12);
     B.plaster.add(x, y0 + 2.92, z, 2.9, 0.2, 0.16, f.yaw);
     [x, z] = f.at(u, 0.2);
-    ctx.sign(S.t, x, y0 + 3.3, z, 2.3, 0.5, f.yaw, 'shop', (R() * 5) | 0);
+    ctx.sign(S.t, x, y0 + 3.3, z, 2.3, 0.5, f.yaw, 'shop', (R() * 5) | 0, B.group);
     [x, z] = f.at(u, 1.0);
     B.awning.add(x, y0 + 2.62, z, 2.9, 0.05, 1.75, f.yaw, C(S.aw), [4, 1], 0.3);
     [x, z] = f.at(u, 1.2);
@@ -425,10 +468,9 @@ function row(ctx, o) {
     const d = 6.5 + R() * 4.5, w = 8 + R() * 3.4;
     if (z - d < o.z1) break;
     const x = o.edge + o.dir * (w / 2 + R() * 0.6), zc = z - d / 2, streetFace = o.dir < 0 ? 1 : 3;
-    const ne = x - HQ.cx - (zc - HQ.cz) > 4;
     buildHouse(
       ctx,
-      ne ? ctx.Bne : ctx.B,
+      ctx.setFor(x, zc),
       {
         x, z: zc, w, d,
         floors: 4 + ((R() * 4) | 0),
@@ -454,8 +496,8 @@ function ringOfMerlons(B, x, y, z, r, n, sx, sy, sz) {
   }
 }
 
-function buildGate(ctx) {
-  const { B, M, group } = ctx;
+function buildGate(ctx, B, group) {
+  const { M } = ctx;
   const W = 15, H = 12.5, D = 5.5, aw = 3.2, sp = 5.4;
   const s = new THREE.Shape();
   s.moveTo(-W / 2, 0);
@@ -497,7 +539,7 @@ function buildGate(ctx) {
   for (const sz of [-1, 1]) for (let i = 0; i < 10; i++) B.merlon.add(-W / 2 + 0.75 + i * 1.5, H + 0.3, sz * (D / 2 - 0.05), 0.95, 1.05, 0.34, 0);
   for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) B.merlon.add(sx * (W / 2 - 0.05), H + 0.3, -1.6 + i * 1.6, 0.95, 1.05, 0.34, Math.PI / 2);
   B.plaster.add(0, H + 1.1, D / 2 - 0.5, 4.4, 1.6, 0.9);
-  ctx.sign('باب اليمن', 0, 10.5, D / 2 + 0.07, 3.9, 1.1, 0, 'plaque');
+  ctx.sign('باب اليمن', 0, 10.5, D / 2 + 0.07, 3.9, 1.1, 0, 'plaque', 1, group);
   B.plaster.add(0, 9.05, 0, W + 0.2, 0.14, D + 0.2);
   B.plaster.add(0, 12.0, 0, W + 0.2, 0.14, D + 0.2);
   for (const sz of [-1, 1]) for (const sx of [-1, 1]) {
@@ -563,7 +605,7 @@ function dabab(B, x, z, yaw, stripe) {
 }
 
 // ---------------------------------------------------------------- ArtiCode building
-function buildHQ(ctx) {
+function buildHQ(ctx, app) {
   const { M } = ctx, o = { x: HQ.cx, z: HQ.cz, w: HQ.w, d: HQ.d, baseH: HQ.y0, floors: 1, body: false, walls: true, qv: 1, lit: 0.85, grand: true, tint: TINTS[3] };
   const R = TX.rng(404), back = new THREE.Group(), front = new THREE.Group(), top = new THREE.Group();
   const Bb = makeBatches(M), Bf = makeBatches(M), Bt = makeBatches(M);
@@ -587,10 +629,16 @@ function buildHQ(ctx) {
     Bt.cyl.add(tx + dx, ty + 0.28, tz + dz, 0.56, 0.56, 0.56, 0, C('#a8552f'));
     Bt.sph.add(tx + dx, ty + 1.0, tz + dz, 0.95, 1.1, 0.95, 0, C('#3f8a52'));
   }
+  // rooftop signboard facing the gate, so the building reads as ArtiCode's from outside the wall
+  const sx = HQ.cx + 4.6, sz = HQ.cz + HQ.d / 2 - 0.9, sy = HQ.y0 + FH + 0.3;
+  for (const dx of [-2.8, 2.8]) Bt.wood.add(sx + dx, sy + 0.6, sz - 0.14, 0.18, 1.2, 0.18, 0, WOOD);
+  Bt.wood.add(sx, sy + 1.9, sz - 0.07, 6.7, 1.85, 0.12, 0, C('#24160e'));
+  ctx.logo(sx, sy + 1.9, sz, 6.4, 1.6, 0, top);
   finish(Bb, back);
   finish(Bf, front);
   finish(Bt, top);
-  const interior = buildInterior(ctx);
+  // the app draws the office floor itself (src/world/shell.js + the engine's own furniture and people)
+  const interior = app ? new THREE.Group() : buildInterior(ctx);
   ctx.group.add(back, front, top, interior);
   return { back, front, top, interior };
 }
@@ -764,137 +812,30 @@ function buildInterior(ctx) {
 }
 
 // ---------------------------------------------------------------- street life
-const SKIN = ['#c98e66', '#b77b57', '#d7a27b', '#a86f4c', '#e0ac85'];
+// People, stall keepers and traffic live in crowd.ts.
 const pick = (R, a) => a[(R() * a.length) | 0];
 
-/** Placeholder figures: thobe + jacket + jambiya, ma'awaz, modern dress, balto / sitara, children. */
-function figure(R, forced) {
-  const parts = [], k = forced ?? R(), skin = pick(R, SKIN);
-  const add = (g, x, y, z, sx, sy, sz, col) => parts.push({ g, l: [x, y, z], s: [sx, sy, sz], c: C(col) });
-  let scale = 0.95 + R() * 0.12;
-  if (k < 0.34) {
-    add('taper', 0, 0.66, 0, 0.56, 1.32, 0.46, pick(R, ['#f2efe6', '#e6e2d6', '#d9dde2', '#cfc7b4', '#b9c4cc']));
-    if (R() < 0.7) add('box', 0, 1.14, 0, 0.46, 0.5, 0.27, pick(R, ['#2b2f3a', '#3a3f33', '#4a3b2e', '#1f2a3c', '#55585c']));
-    add('cyl', 0, 0.9, 0, 0.47, 0.09, 0.4, pick(R, ['#3f6b3a', '#8a6a2a', '#5b1620']));
-    add('box', 0, 0.88, 0.21, 0.07, 0.24, 0.06, '#26221f');
-    add('box', 0, 1.0, 0.21, 0.1, 0.08, 0.07, '#c9a44a');
-    add('sph', 0, 1.53, 0.01, 0.23, 0.25, 0.23, skin);
-    if (R() < 0.75) add('sph', 0, 1.62, -0.01, 0.27, 0.15, 0.27, pick(R, ['#f4f4f0', '#b43a3a', '#d8d0c0', '#6d6f73']));
-    else add('sph', 0, 1.6, -0.02, 0.24, 0.16, 0.24, '#1d1a1a');
-    if (R() < 0.35) add('box', 0.13, 1.37, 0, 0.13, 0.07, 0.32, pick(R, ['#b43a3a', '#e8dcc0', '#3d5a45']));
-  } else if (k < 0.52) {
-    add('taper', 0, 0.42, 0, 0.5, 0.84, 0.4, pick(R, ['#2f4a7a', '#5a2f3a', '#3d5a45', '#6b5a2a']));
-    add('box', 0, 1.1, 0, 0.44, 0.56, 0.25, pick(R, ['#eeeeea', '#cfd8e3', '#e8dcc0', '#9fb3c8']));
-    add('sph', 0, 1.53, 0.01, 0.23, 0.25, 0.23, skin);
-    if (R() < 0.5) add('cyl', 0, 1.66, 0, 0.2, 0.08, 0.2, '#f4f4f0');
-    else add('sph', 0, 1.6, -0.02, 0.24, 0.16, 0.24, '#1d1a1a');
-  } else if (k < 0.7) {
-    const leg = pick(R, ['#2a3140', '#3b4a63', '#4a4038']);
-    add('box', -0.09, 0.42, 0, 0.15, 0.84, 0.17, leg);
-    add('box', 0.09, 0.42, 0, 0.15, 0.84, 0.17, leg);
-    add('box', 0, 1.12, 0, 0.44, 0.56, 0.25, pick(R, ['#3a6ea5', '#8a3b3b', '#e0e0e0', '#2f6b4f', '#555a60']));
-    add('sph', 0, 1.53, 0.01, 0.23, 0.25, 0.23, skin);
-    add('sph', 0, 1.6, -0.02, 0.24, 0.16, 0.24, '#1d1a1a');
-    if (R() < 0.3) scale = 0.6;
-  } else {
-    const sitara = R() < 0.22;
-    add('taper', 0, 0.7, 0, 0.6, 1.4, 0.5, sitara ? pick(R, ['#a3272b', '#274a8f', '#8a2f5a']) : pick(R, ['#15151a', '#1c1a22', '#231c1c']));
-    add('sph', 0, 1.5, 0.04, 0.22, 0.24, 0.22, skin);
-    add('sph', 0, 1.5, -0.02, 0.29, 0.3, 0.28, sitara ? '#d9b23a' : pick(R, ['#101014', '#101014', '#7a2f4f', '#2f5a7a', '#c9b79c', '#5a3d7a']));
-    scale *= 0.94;
-  }
-  return { parts, scale };
-}
-
-function polyline(pts) {
-  const acc = [0];
-  for (let i = 1; i < pts.length; i++) acc.push(acc[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-  return { pts, acc, total: acc[acc.length - 1] };
-}
-
-function buildPeople(ctx, low) {
-  const R = TX.rng(909), people = [];
-  const lanes = [-2.5, -1.4, -0.4, 0.7, 1.7, 2.6].map((lx) => polyline([[lx * 2.4, 42], [lx * 1.5, 16], [lx * 0.85, 4], [lx * 0.85, -4], [lx, -10], [lx, -36], [lx, -112]]));
-  const cross = [-38.6, -37.4, -36.4].map((z) => polyline([[-52, z], [52, z]]));
-  const plaza = [polyline([[-46, 14], [-12, 20], [14, 12], [48, 18]]), polyline([[-40, 30], [0, 26], [42, 32]]), polyline([[-30, 8], [30, 9]])];
-  const walker = (path, n) => {
-    for (let i = 0; i < n; i++) {
-      const v = (0.8 + R() * 0.6) * (R() < 0.5 ? -1 : 1);
-      people.push({ ...figure(R), path, s: R() * path.total, v, lat: (R() - 0.5) * 0.5, ph: R() * 6 });
-    }
-  };
-  const k = low ? 0.5 : 1;
-  lanes.forEach((p) => walker(p, Math.round(11 * k)));
-  cross.forEach((p) => walker(p, Math.round(5 * k)));
-  plaza.forEach((p) => walker(p, Math.round(7 * k)));
-  // people standing in conversation
-  for (const [gx, gz] of [[-5, 10], [6, 14], [-14, 22], [15, 24], [-1.5, -22], [1.8, -30], [-2, -52], [2, -66], [-20, -37.5], [24, -37.5], [9, 6]]) {
-    const n = 2 + ((R() * 2) | 0), a0 = R() * 6;
-    for (let i = 0; i < n; i++) {
-      const a = a0 + (i / n) * Math.PI * 2;
-      people.push({ ...figure(R), x: gx + Math.sin(a) * 0.55, z: gz + Math.cos(a) * 0.55, yaw: a + Math.PI, ph: R() * 6 });
-    }
-  }
-  for (const kp of ctx.keepers) people.push({ ...figure(R, R() * 0.5), x: kp.p[0], z: kp.p[1], yaw: kp.yaw, ph: R() * 6 });
-
-  const geos = { taper: G.taper, box: G.box, sph: G.sph, cyl: G.cyl }, count = { taper: 0, box: 0, sph: 0, cyl: 0 };
-  for (const p of people) for (const part of p.parts) part.i = count[part.g]++;
-  const meshes = {};
-  for (const key of Object.keys(geos)) {
-    const m = new THREE.InstancedMesh(geos[key], ctx.M.cloth, Math.max(1, count[key]));
-    m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, count[key]) * 3), 3);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    m.frustumCulled = false;
-    meshes[key] = m;
-    ctx.group.add(m);
-  }
-  for (const p of people) for (const part of p.parts) meshes[part.g].setColorAt(part.i, part.c);
-
-  const place = (p, x, z, yaw, bob) => {
-    const c = Math.cos(yaw), s = Math.sin(yaw), k2 = p.scale;
-    for (const part of p.parts) {
-      const [lx, ly, lz] = part.l;
-      meshes[part.g].setMatrixAt(part.i, mtx(x + (lx * c + lz * s) * k2, (ly + bob) * k2, z + (-lx * s + lz * c) * k2, part.s[0] * k2, part.s[1] * k2, part.s[2] * k2, yaw));
-    }
-  };
-  const update = (dt, t) => {
-    for (const p of people) {
-      if (!p.path) {
-        place(p, p.x, p.z, p.yaw + Math.sin(t * 0.7 + p.ph) * 0.12, 0);
-        continue;
-      }
-      p.s += p.v * dt;
-      if (p.s > p.path.total) {
-        p.s = p.path.total;
-        p.v = -Math.abs(p.v);
-      } else if (p.s < 0) {
-        p.s = 0;
-        p.v = Math.abs(p.v);
-      }
-      const { pts, acc } = p.path;
-      let i = 1;
-      while (i < acc.length - 1 && acc[i] < p.s) i++;
-      const f = (p.s - acc[i - 1]) / Math.max(1e-3, acc[i] - acc[i - 1]);
-      const dx = pts[i][0] - pts[i - 1][0], dz = pts[i][1] - pts[i - 1][1], len = Math.hypot(dx, dz) || 1, sg = Math.sign(p.v);
-      const x = pts[i - 1][0] + dx * f + (dz / len) * p.lat, z = pts[i - 1][1] + dz * f - (dx / len) * p.lat;
-      place(p, x, z, Math.atan2(dx * sg, dz * sg), Math.abs(Math.sin(t * 5.2 * Math.abs(p.v) + p.ph)) * 0.035);
-    }
-    for (const m of Object.values(meshes)) m.instanceMatrix.needsUpdate = true;
-  };
-  update(0, 0);
-  return { update, count: people.length };
-}
-
 // ---------------------------------------------------------------- whole scene
-export function buildCity(scene, { low = false } = {}) {
+/**
+ * `app: true` builds the city for the running app: no block-out office (the engine draws the real one), no street
+ * lanterns (every point light costs every pixel), and only the houses close enough to hide the office are sorted
+ * into cut-away sets.
+ */
+export function buildCity(scene, { low = false, app = false } = {}) {
   const M = makeMaterials(), group = new THREE.Group();
   scene.add(group);
+  const sets = new Map();
   const signCache = new Map(), logoTex = TX.logoTex();
   const logoMat = new THREE.MeshStandardMaterial({ map: logoTex, emissiveMap: logoTex, emissive: '#ffffff', emissiveIntensity: 0.15, roughness: 0.6 });
   const ctx = {
     M, group, keepers: [],
-    B: makeBatches(M), Bne: makeBatches(M),
+    B: makeBatches(M),
+    /** Batch set for a house at (x, z). Far houses can never hide the office, so the app keeps them in one set. */
+    setFor(x, z) {
+      const key = app && hqDistance(x, z) > 46 ? -1 : sectorMask(x, z);
+      if (!sets.has(key)) sets.set(key, makeBatches(M));
+      return sets.get(key);
+    },
     sign(text, x, y, z, w, h, yaw, style = 'shop', seed = 1, parent = group) {
       const key = text + style + seed;
       let mat = signCache.get(key);
@@ -923,9 +864,16 @@ export function buildCity(scene, { low = false } = {}) {
   plaza.rotation.x = -Math.PI / 2;
   const far = mesh(group, new THREE.CircleGeometry(1400, 48), M.dust, 0, -0.12, 0, false);
   far.rotation.x = -Math.PI / 2;
+  // the road across the plaza (traffic is in crowd.ts): asphalt, stone kerbs, a broken centre line
+  B.paint.add(0, 0.012, 39.25, 520, 0.024, 8.3, 0, C('#4d4a47'));
+  for (const z of [34.95, 43.55]) B.stone.add(0, 0.05, z, 520, 0.1, 0.32);
+  for (let x = -252; x < 256; x += 8) B.paint.add(x, 0.028, 39.25, 3, 0.01, 0.14, 0, C('#e8dcc0'));
 
-  buildGate(ctx);
-  const hq = buildHQ(ctx);
+  const gate = new THREE.Group(), Bg = makeBatches(M);
+  group.add(gate);
+  buildGate(ctx, Bg, gate);
+  finish(Bg, gate);
+  const hq = buildHQ(ctx, app);
 
   // souq street running north from the gate, a cross street behind the ArtiCode building
   const CROSS = [-34.6, -40.6], N = -122;
@@ -940,7 +888,7 @@ export function buildCity(scene, { low = false } = {}) {
   for (let i = 0; i < (low ? 150 : 320); i++) {
     const x = (R() - 0.5) * 420, z = -8 - R() * 300;
     if ((Math.abs(x) < 70 && z > N - 4) || (Math.abs(x) < 26 && z > -175)) continue;
-    const w = 7 + R() * 5, d = 7 + R() * 5, h = FH * (3 + ((R() * 5) | 0)), Bx = x - HQ.cx - (z - HQ.cz) > 4 ? ctx.Bne : B;
+    const w = 7 + R() * 5, d = 7 + R() * 5, h = FH * (3 + ((R() * 5) | 0)), Bx = ctx.setFor(x, z);
     Bx.lod.add(x, h / 2, z, w, h, d, 0, TINTS[(R() * TINTS.length) | 0]);
     const ry = (R() - 0.5) * 0.3;
     Bx.plaster.add(x, h + 0.25, z, w + 0.2, 0.5, d + 0.2, ry);
@@ -982,14 +930,16 @@ export function buildCity(scene, { low = false } = {}) {
   dabab(B, 40, 50, 1.6, '#2f6b4f');
 
   finish(ctx.B, group);
-  const ne = new THREE.Group();
-  group.add(ne);
-  finish(ctx.Bne, ne);
+  for (const B of sets.values()) finish(B, group);
+  /** Hides the houses standing towards the given diagonals (bit mask, see DIAGONALS). 0 shows the whole city. */
+  const setCutaway = (mask) => {
+    for (const [key, B] of sets) B.group.visible = key < 0 || (key & mask) === 0;
+  };
 
-  const people = buildPeople(ctx, low);
+  const people = buildCrowd(group, { low, keepers: ctx.keepers, geo: { box: G.box, cyl: G.cyl, taper: G.taper, sph: G.sph, cone: G.cone }, material: M.cloth, rng: TX.rng });
 
   // street lanterns (kept in the scene at zero power by day so shaders never recompile)
-  const lanterns = [[-4.4, -12], [4.4, -26], [-4.4, -30], [4.4, -46], [-4.4, -58], [4.4, -72], [-6, 12], [7, 16], [-5.6, 5.4], [5.6, 5.4], [-24, 20], [22, 22], ctx.entrance ?? [7, -21]].map(([x, z]) => {
+  const lanterns = (app ? [] : [[-4.4, -12], [4.4, -26], [-4.4, -30], [4.4, -46], [-4.4, -58], [4.4, -72], [-6, 12], [7, 16], [-5.6, 5.4], [5.6, 5.4], [-24, 20], [22, 22], ctx.entrance ?? [7, -21]]).map(([x, z]) => {
     const l = new THREE.PointLight('#ffb866', 0, 20, 1.9);
     l.position.set(x, 3.1, z);
     group.add(l);
@@ -997,7 +947,7 @@ export function buildCity(scene, { low = false } = {}) {
   });
 
   const glow = { win: [M.winLit], qam: M.qamLit, shop: M.shop, signs: M.signMats, logo: [logoMat], qamIn: M.qamIn, winDay: [M.winDay], caustic: M.caustic };
-  return { group, hq, ne, people, lanterns, roomLights: ctx.roomLights, glow, core: ctx.core, flag: ctx.flag, M };
+  return { group, gate, hq, setCutaway, people, lanterns, roomLights: ctx.roomLights ?? [], glow, core: ctx.core ?? null, flag: ctx.flag, M, sign: ctx.sign, logo: ctx.logo, logoMat };
 }
 
 // ---------------------------------------------------------------- sky, stars, mountains

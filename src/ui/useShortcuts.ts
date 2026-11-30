@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { overview, restart, setSpeed, startScenario, toggleFullscreen, togglePause } from '../sim/controller';
+import { district, overview, restart, setSpeed, startScenario, toggleFullscreen, togglePause } from '../sim/controller';
 import { SCENARIOS } from '../sim/scenarios';
 import { store } from '../sim/store';
 import { SPEEDS } from './ControlDock';
@@ -25,6 +25,7 @@ export function useShortcuts() {
       else if (k === 'a') store.ui({ aspect: s.ui.aspect === '16:9' ? '9:16' : '16:9' });
       else if (k === 'c') store.ui({ autoFocus: !s.ui.autoFocus });
       else if (k === 'o') overview();
+      else if (k === 'b') district();
       else if (e.key === 'Escape') {
         if (s.ui.settingsOpen) store.ui({ settingsOpen: false });
         else if (s.ui.reportOpen) store.ui({ reportOpen: false });

@@ -505,6 +505,86 @@ export function logoTex() {
   return toTex(c, true, false);
 }
 
+/** Carved timber panel: eight-point stars cut into walnut boards, a brass stud at each centre. Tiles sideways. */
+export function carvedTex() {
+  const S = 256, [c, g] = mk(S, S), R = rng(31);
+  for (let i = 0; i < 8; i++) {
+    g.fillStyle = vary('#5a3a25', 0.88 + R() * 0.2);
+    g.fillRect(i * 32, 0, 32, S);
+  }
+  // every groove is drawn twice: the cut in shadow, then its lit edge a pixel up and left
+  const cut = (draw) => {
+    for (const [col, w, o] of [['#27170d', 4.5, 0], ['#8d6540', 1.4, -1.6]]) {
+      g.strokeStyle = col;
+      g.lineWidth = w;
+      g.save();
+      g.translate(o, o);
+      draw();
+      g.restore();
+    }
+  };
+  const star = (x, y, r) => {
+    cut(() => {
+      for (const a of [0, Math.PI / 4]) {
+        g.save();
+        g.translate(x, y);
+        g.rotate(a);
+        g.strokeRect(-r, -r, 2 * r, 2 * r);
+        g.restore();
+      }
+    });
+    g.fillStyle = '#c9a24a';
+    g.beginPath();
+    g.arc(x, y, 4.5, 0, 7);
+    g.fill();
+  };
+  const diamond = (x, y, r) =>
+    cut(() => {
+      g.beginPath();
+      g.moveTo(x, y - r);
+      g.lineTo(x + r, y);
+      g.lineTo(x, y + r);
+      g.lineTo(x - r, y);
+      g.closePath();
+      g.stroke();
+    });
+  for (const y of [70, 186]) for (const x of [64, 192]) star(x, y, 31);
+  for (const y of [12, 128, 244]) for (const x of [0, 128, 256]) diamond(x, y, 15);
+  g.fillStyle = '#27170d';
+  g.fillRect(0, 0, S, 5);
+  g.fillRect(0, S - 5, S, 5);
+  return toTex(c);
+}
+
+/** Mashrabiya lattice: crossed turned-timber bars with a boss at every crossing, open (transparent) in between. */
+export function latticeTex() {
+  const S = 128, [c, g] = mk(S, S);
+  for (const [col, w] of [['#3b2619', 13], ['#6f4d33', 6]]) {
+    g.strokeStyle = col;
+    g.lineWidth = w;
+    for (let k = -2; k <= 2; k++) {
+      g.beginPath();
+      g.moveTo(k * 64, 0);
+      g.lineTo(k * 64 + S, S);
+      g.moveTo(k * 64 + S, 0);
+      g.lineTo(k * 64, S);
+      g.stroke();
+    }
+  }
+  for (let m = 0; m <= 4; m++) for (let n = 0; n <= 4; n++) {
+    if ((m + n) % 2) continue;
+    g.fillStyle = '#3b2619';
+    g.beginPath();
+    g.arc(m * 32, n * 32, 9, 0, 7);
+    g.fill();
+    g.fillStyle = '#8a6240';
+    g.beginPath();
+    g.arc(m * 32 - 1.5, n * 32 - 1.5, 5, 0, 7);
+    g.fill();
+  }
+  return toTex(c);
+}
+
 export function flagTex() {
   const [c, g] = mk(96, 64);
   g.fillStyle = '#ce1126';
