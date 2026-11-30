@@ -313,6 +313,7 @@ export class Director {
       case 'brief': {
         // fan-out: one orb from `from` to each target
         this.setStatus(b.from, 'talking');
+        this.world.give(b.from, 1.1);
         b.to.forEach((id, i) => {
           this.after(i * 0.25, () => {
             if (gen !== this.gen) return;
@@ -334,6 +335,7 @@ export class Director {
         this.setStatus(b.from, store.get().agents[b.from]?.status === 'working' ? 'working' : 'talking');
         this.focus(task.assignee);
         a.data = { arrived: false };
+        this.world.give(b.from);
         this.world.effects.orb(
           () => this.world.chest(b.from),
           () => this.world.anchor(task.assignee, -0.15),
@@ -386,6 +388,7 @@ export class Director {
       }
       case 'handoff': {
         const from = AGENT_BY_ID[b.from];
+        this.world.give(b.from);
         this.world.effects.orb(() => this.world.chest(b.from), () => this.world.anchor(b.to, -0.15), DEPARTMENTS[from.dept].color, 1.0);
         this.message(b.from, b.to, b.text, 'handoff');
         this.log(b.from, `سلّم إلى ${AGENT_BY_ID[b.to].name}: ${b.text}`, 'msg');

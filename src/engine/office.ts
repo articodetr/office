@@ -7,6 +7,7 @@ import { Builder, Group, col } from './builder';
 import { mat4, mixColor, mulberry32, type Mat4, type Vec3 } from './math';
 import { NavGrid, type Rect } from './nav';
 import { GEOM, MAT, type Layer, type PointLight } from './renderer';
+import { CLASSIC_THEME, type OfficeTheme, type Piece } from './theme';
 
 export interface ScreenSlot {
   m: Mat4;
@@ -23,6 +24,9 @@ export interface ChairSlot {
   z: number;
   yaw: number;
   back: string | Vec3;
+  /** seat and metal colours; the classic ones when left out */
+  seat?: string | Vec3;
+  frame?: string | Vec3;
   style: 'task' | 'exec' | 'meeting';
   // animated state
   cx: number;
@@ -67,9 +71,12 @@ const C = {
   sofa: '#3b4766',
 };
 
-export function buildOffice(opaque: Layer, glass: Layer): OfficeInfo {
-  const b = new Builder(opaque);
-  const gb = new Builder(glass);
+export function buildOffice(opaque: Layer, glass: Layer, theme: OfficeTheme = CLASSIC_THEME): OfficeInfo {
+  const b = new Builder(opaque, theme.tone);
+  const gb = new Builder(glass, theme.tone);
+  const untoned = new Builder(opaque); // the AI core keeps its own light in every theme
+  /** false for furniture the scene draws in its own style; its floor space is reserved all the same */
+  const keep = (p: Piece) => !theme.replaced.has(p);
   const nav = new NavGrid(FLOOR.minX, FLOOR.minZ, FLOOR.maxX, FLOOR.maxZ);
   const block = (r: Rect, inf?: number) => nav.block(r, inf);
   const rnd = mulberry32(11);
@@ -82,9 +89,10 @@ export function buildOffice(opaque: Layer, glass: Layer): OfficeInfo {
     const c = col(hex);
     lights.push({ pos: [x, y, z], radius, color: [c[0] * intensity, c[1] * intensity, c[2] * intensity] });
   };
-  const dim = (hex: string, amt: number, base = '#1b2133'): Vec3 => mixColor(col(hex), col(base), amt);
+  const dim = (hex: string, amt: number, base = '#1b2133'): Vec3 => mixColor(col(hex), col(theme.tone(base)), amt);
 
-  // ------------------------------------------------------------------ floor slab
+  // ------------------------------------------------------------------ floor slab, walls, windows
+  if (theme.shell) {
   const SX = 26.6, SZ = 20.6;
   b.part(GEOM.box, 0, -0.33, 0, SX, 0.62, SZ, C.slab);
   b.part(GEOM.box, 0, -0.012, 0, SX, 0.024, SZ, C.floor, { mat: MAT.floor });
@@ -129,6 +137,7 @@ export function buildOffice(opaque: Layer, glass: Layer): OfficeInfo {
   windowLeft(2.7, 1.9, 1.75, 1.7, 5);
   windowLeft(5.6, 2.2, 1.75, 1.7, 6);
   windowLeft(8.4, 2.2, 1.75, 1.7, 7);
+  }
 
   // ------------------------------------------------------------------ helpers
   const plant = (x: number, z: number, s = 1, tall = false) => {
@@ -186,24 +195,27 @@ export function buildOffice(opaque: Layer, glass: Layer): OfficeInfo {
     addScreen(mg, 0, 1.13, 0.012, W - 0.02, 0.41, kind, agentId, accent);
   };
 
-  const addChair = (seatId: string, x: number, z: number, yaw: number, back: string | Vec3, style: ChairSlot['style']) => {
-    chairs.push({ seatId, x, z, yaw, back, style, cx: x, cz: z, cyaw: yaw });
+  const addChair = (seatId: string, x: number, z: number, yaw: number, back: string | Vec3, style: ChairSlot['style'], head = false) => {
+    const look = theme.chair(style, head);
+    chairs.push({ seatId, x, z, yaw, back: look.back ?? back, seat: look.seat, frame: look.frame, style, cx: x, cz: z, cyaw: yaw });
   };
 
   // ------------------------------------------------------------------ department pods
   for (const dept of WORK_DEPTS) {
     const D = DEPARTMENTS[dept];
     const [cx, cz] = D.center;
-    const rugCol = dim(D.color, 0.84);
-    b.part(GEOM.rbox, cx, 0.012, cz, 5.6, 0.02, 4.6, rugCol, { r: 0.3 });
-    const inset = 0.12;
-    const bw = 5.6 - inset * 2, bd = 4.6 - inset * 2;
-    b.part(GEOM.box, cx, 0.026, cz - bd / 2, bw - 0.5, 0.01, 0.035, D.color, { emissive: 1.6 });
-    b.part(GEOM.box, cx, 0.026, cz + bd / 2, bw - 0.5, 0.01, 0.035, D.color, { emissive: 1.6 });
-    b.part(GEOM.box, cx - bw / 2, 0.026, cz, 0.035, 0.01, bd - 0.5, D.color, { emissive: 1.6 });
-    b.part(GEOM.box, cx + bw / 2, 0.026, cz, 0.035, 0.01, bd - 0.5, D.color, { emissive: 1.6 });
+    if (theme.rugs) {
+      const rugCol = dim(D.color, 0.84);
+      b.part(GEOM.rbox, cx, 0.012, cz, 5.6, 0.02, 4.6, rugCol, { r: 0.3 });
+      const inset = 0.12;
+      const bw = 5.6 - inset * 2, bd = 4.6 - inset * 2;
+      b.part(GEOM.box, cx, 0.026, cz - bd / 2, bw - 0.5, 0.01, 0.035, D.color, { emissive: 1.6 });
+      b.part(GEOM.box, cx, 0.026, cz + bd / 2, bw - 0.5, 0.01, 0.035, D.color, { emissive: 1.6 });
+      b.part(GEOM.box, cx - bw / 2, 0.026, cz, 0.035, 0.01, bd - 0.5, D.color, { emissive: 1.6 });
+      b.part(GEOM.box, cx + bw / 2, 0.026, cz, 0.035, 0.01, bd - 0.5, D.color, { emissive: 1.6 });
+    }
     // divider between facing rows
-    b.part(GEOM.rbox, cx, 0.92, cz, 3.34, 0.36, 0.05, '#2b3246', { r: 0.02 });
+    if (keep('dividers')) b.part(GEOM.rbox, cx, 0.92, cz, 3.34, 0.36, 0.05, '#2b3246', { r: 0.02 });
     b.part(GEOM.box, cx, 1.105, cz, 3.34, 0.018, 0.06, D.color, { emissive: 2.2 });
     light(cx, 2.4, cz, D.color, 0.55, 6.8);
   }
@@ -300,8 +312,10 @@ export function buildOffice(opaque: Layer, glass: Layer): OfficeInfo {
   // ------------------------------------------------------------------ CEO office
   {
     const R = ROOMS.ceo;
-    b.part(GEOM.box, (R.minX + R.maxX) / 2, 0.006, (R.minZ + R.maxZ) / 2, R.maxX - R.minX, 0.014, R.maxZ - R.minZ, C.wood, { mat: MAT.floor });
-    b.part(GEOM.rbox, -9.4, 0.02, -7.1, 4.0, 0.02, 3.0, '#2a2340', { r: 0.12 });
+    if (theme.rugs) {
+      b.part(GEOM.box, (R.minX + R.maxX) / 2, 0.006, (R.minZ + R.maxZ) / 2, R.maxX - R.minX, 0.014, R.maxZ - R.minZ, C.wood, { mat: MAT.floor });
+      b.part(GEOM.rbox, -9.4, 0.02, -7.1, 4.0, 0.02, 3.0, '#2a2340', { r: 0.12 });
+    }
     glassWall(R.minX, R.maxZ, R.maxX, R.maxZ);
     glassWall(R.maxX, R.minZ, R.maxX, R.doorZ[0]);
     glassWall(R.maxX, R.doorZ[1], R.maxX, R.maxZ);
@@ -341,17 +355,19 @@ export function buildOffice(opaque: Layer, glass: Layer): OfficeInfo {
     }
     // sofa + coffee table
     const sg = new Group(b, -12.35, 0, -5.4, Math.PI / 2);
-    sg.part(GEOM.rbox, 0, 0.26, 0, 2.2, 0.32, 0.8, '#2f3852', { r: 0.08 });
-    sg.part(GEOM.rbox, 0, 0.6, -0.32, 2.2, 0.5, 0.18, '#2f3852', { r: 0.08 });
-    sg.part(GEOM.rbox, -1.02, 0.45, 0, 0.18, 0.4, 0.8, '#2f3852', { r: 0.06 });
-    sg.part(GEOM.rbox, 1.02, 0.45, 0, 0.18, 0.4, 0.8, '#2f3852', { r: 0.06 });
-    sg.part(GEOM.rbox, -0.5, 0.48, -0.05, 0.6, 0.16, 0.5, '#3b4666', { r: 0.07 });
-    sg.part(GEOM.rbox, 0.5, 0.48, -0.05, 0.6, 0.16, 0.5, '#3b4666', { r: 0.07 });
-    sg.part(GEOM.rbox, -0.6, 0.72, -0.18, 0.38, 0.3, 0.12, '#fbbf24', { r: 0.06, rx: -0.2 });
+    if (keep('ceoLounge')) {
+      sg.part(GEOM.rbox, 0, 0.26, 0, 2.2, 0.32, 0.8, '#2f3852', { r: 0.08 });
+      sg.part(GEOM.rbox, 0, 0.6, -0.32, 2.2, 0.5, 0.18, '#2f3852', { r: 0.08 });
+      sg.part(GEOM.rbox, -1.02, 0.45, 0, 0.18, 0.4, 0.8, '#2f3852', { r: 0.06 });
+      sg.part(GEOM.rbox, 1.02, 0.45, 0, 0.18, 0.4, 0.8, '#2f3852', { r: 0.06 });
+      sg.part(GEOM.rbox, -0.5, 0.48, -0.05, 0.6, 0.16, 0.5, '#3b4666', { r: 0.07 });
+      sg.part(GEOM.rbox, 0.5, 0.48, -0.05, 0.6, 0.16, 0.5, '#3b4666', { r: 0.07 });
+      sg.part(GEOM.rbox, -0.6, 0.72, -0.18, 0.38, 0.3, 0.12, '#fbbf24', { r: 0.06, rx: -0.2 });
+      b.part(GEOM.cyl, -11.3, 0.35, -5.4, 0.8, 0.04, 0.8, '#1c1c22');
+      b.part(GEOM.cyl, -11.3, 0.17, -5.4, 0.1, 0.34, 0.1, '#c8a96a');
+      b.part(GEOM.cyl, -11.3, 0.4, -5.3, 0.1, 0.08, 0.1, '#f8fafc');
+    }
     block(sg.rect(0, 0, 2.3, 0.9), 0.15);
-    b.part(GEOM.cyl, -11.3, 0.35, -5.4, 0.8, 0.04, 0.8, '#1c1c22');
-    b.part(GEOM.cyl, -11.3, 0.17, -5.4, 0.1, 0.34, 0.1, '#c8a96a');
-    b.part(GEOM.cyl, -11.3, 0.4, -5.3, 0.1, 0.08, 0.1, '#f8fafc');
     block({ x0: -11.7, z0: -5.8, x1: -10.9, z1: -5.0 }, 0.12);
     // bookshelf
     b.part(GEOM.box, -12.1, 1.1, -9.78, 1.5, 2.2, 0.4, '#2a1f19');
@@ -373,9 +389,11 @@ export function buildOffice(opaque: Layer, glass: Layer): OfficeInfo {
     mat4.fromRT(lm, -9.2, 2.04, -9.945, 0, 0, 0);
     quads.push({ key: 'logoCeo', m: lm, w: 3.1, h: 0.97, emissive: 0.6 });
     // floor lamp
-    b.part(GEOM.cyl, -12.4, 0.02, -9.0, 0.36, 0.04, 0.36, '#d4d4d8');
-    b.part(GEOM.cyl, -12.4, 0.8, -9.0, 0.035, 1.6, 0.035, '#d4d4d8');
-    b.part(GEOM.cyl, -12.4, 1.65, -9.0, 0.42, 0.28, 0.42, '#fde68a', { emissive: 1.6 });
+    if (keep('ceoLamp')) {
+      b.part(GEOM.cyl, -12.4, 0.02, -9.0, 0.36, 0.04, 0.36, '#d4d4d8');
+      b.part(GEOM.cyl, -12.4, 0.8, -9.0, 0.035, 1.6, 0.035, '#d4d4d8');
+      b.part(GEOM.cyl, -12.4, 1.65, -9.0, 0.42, 0.28, 0.42, '#fde68a', { emissive: 1.6 });
+    }
     light(-12.3, 1.6, -8.8, '#ffb36b', 1.1, 4.5);
     light(-9.2, 2.2, -6.8, '#ffd59a', 0.55, 5);
     plant(-6.0, -9.5, 1.1, true);
@@ -383,9 +401,11 @@ export function buildOffice(opaque: Layer, glass: Layer): OfficeInfo {
 
   // ------------------------------------------------------------------ Executive assistant
   {
-    b.part(GEOM.rbox, -2.55, 0.012, -7.35, 4.4, 0.02, 3.8, dim('#fbbf24', 0.82), { r: 0.3 });
-    b.part(GEOM.box, -2.55, 0.026, -5.55, 3.6, 0.01, 0.035, '#fbbf24', { emissive: 1.6 });
-    b.part(GEOM.box, -2.55, 0.026, -9.15, 3.6, 0.01, 0.035, '#fbbf24', { emissive: 1.6 });
+    if (theme.rugs) {
+      b.part(GEOM.rbox, -2.55, 0.012, -7.35, 4.4, 0.02, 3.8, dim('#fbbf24', 0.82), { r: 0.3 });
+      b.part(GEOM.box, -2.55, 0.026, -5.55, 3.6, 0.01, 0.035, '#fbbf24', { emissive: 1.6 });
+      b.part(GEOM.box, -2.55, 0.026, -9.15, 3.6, 0.01, 0.035, '#fbbf24', { emissive: 1.6 });
+    }
     const g = new Group(b, -2.6, 0, -7.25, 0);
     g.part(GEOM.rbox, 0, 0.74, 0, 2.3, 0.06, 0.95, C.white, { r: 0.03 });
     g.part(GEOM.rbox, 0, 0.55, 0.5, 2.4, 1.1, 0.08, '#1e2436', { r: 0.03 });
@@ -408,7 +428,7 @@ export function buildOffice(opaque: Layer, glass: Layer): OfficeInfo {
   // ------------------------------------------------------------------ Meeting room
   {
     const R = ROOMS.meeting, T = ROOMS.table;
-    b.part(GEOM.box, (R.minX + R.maxX) / 2, 0.006, (R.minZ + R.maxZ) / 2, R.maxX - R.minX, 0.014, R.maxZ - R.minZ, '#273150');
+    if (theme.rugs) b.part(GEOM.box, (R.minX + R.maxX) / 2, 0.006, (R.minZ + R.maxZ) / 2, R.maxX - R.minX, 0.014, R.maxZ - R.minZ, '#273150');
     glassWall(R.minX, R.minZ, R.minX, R.maxZ);
     glassWall(R.maxX, R.minZ, R.maxX, R.maxZ);
     glassWall(R.minX, R.maxZ, R.doorX[0], R.maxZ);
@@ -428,43 +448,49 @@ export function buildOffice(opaque: Layer, glass: Layer): OfficeInfo {
       lg.part(GEOM.rbox, 0, 0.9, 0.13, 0.36, 0.24, 0.012, '#9ca3af', { r: 0.008, rx: 0.3 });
     }
     // pendant light bar
-    b.part(GEOM.rbox, T.x, 2.55, T.z, 4.2, 0.06, 0.22, '#e2e8f0', { r: 0.03, emissive: 1.2 });
-    b.part(GEOM.box, T.x - 1.8, 2.8, T.z, 0.015, 0.5, 0.015, '#94a3b8');
-    b.part(GEOM.box, T.x + 1.8, 2.8, T.z, 0.015, 0.5, 0.015, '#94a3b8');
+    if (keep('pendant')) {
+      b.part(GEOM.rbox, T.x, 2.55, T.z, 4.2, 0.06, 0.22, '#e2e8f0', { r: 0.03, emissive: 1.2 });
+      b.part(GEOM.box, T.x - 1.8, 2.8, T.z, 0.015, 0.5, 0.015, '#94a3b8');
+      b.part(GEOM.box, T.x + 1.8, 2.8, T.z, 0.015, 0.5, 0.015, '#94a3b8');
+    }
     light(T.x, 2.3, T.z, '#dbeafe', 0.75, 6.5);
     // wall display
     b.part(GEOM.rbox, T.x, 1.75, -9.97, 4.05, 2.32, 0.06, '#0b0e15', { r: 0.03 });
     const mm = mat4.create();
     mat4.fromRT(mm, T.x, 1.75, -9.935, 0, 0, 0);
     quads.push({ key: 'meeting', m: mm, w: 3.86, h: 2.17, emissive: 0.1 });
-    b.part(GEOM.box, T.x, 0.32, -9.72, 3.2, 0.64, 0.45, '#20263a');
-    b.part(GEOM.box, T.x, 0.645, -9.72, 3.2, 0.01, 0.45, '#a78bfa', { emissive: 0.8 });
+    if (keep('credenza')) {
+      b.part(GEOM.box, T.x, 0.32, -9.72, 3.2, 0.64, 0.45, '#20263a');
+      b.part(GEOM.box, T.x, 0.645, -9.72, 3.2, 0.01, 0.45, '#a78bfa', { emissive: 0.8 });
+    }
     block({ x0: T.x - 1.6, z0: -10, x1: T.x + 1.6, z1: -9.45 }, 0.15);
     plant(R.minX + 0.45, R.minZ + 0.45, 1.0, true);
     plant(R.maxX - 0.45, R.minZ + 0.45, 1.0, true);
     for (const s of meetingSeats) addChair(s.id, s.x, s.z, s.yaw, '#e5e7eb', 'meeting');
-    addChair(meetingHead.id, meetingHead.x, meetingHead.z, meetingHead.yaw, '#fbbf24', 'meeting');
+    addChair(meetingHead.id, meetingHead.x, meetingHead.z, meetingHead.yaw, '#fbbf24', 'meeting', true);
   }
 
   // ------------------------------------------------------------------ Lounge with the big neon logo
   {
-    b.part(GEOM.rbox, 11.0, 0.012, -7.4, 3.8, 0.02, 4.4, '#252d48', { r: 0.25 });
+    if (theme.rugs) b.part(GEOM.rbox, 11.0, 0.012, -7.4, 3.8, 0.02, 4.4, '#252d48', { r: 0.25 });
     b.part(GEOM.rbox, 11.0, 2.05, -9.97, 3.8, 1.45, 0.05, '#0c1020', { r: 0.04 });
     const lm = mat4.create();
     mat4.fromRT(lm, 11.0, 2.05, -9.94, 0, 0, 0);
     quads.push({ key: 'logo', m: lm, w: 3.55, h: 1.11, emissive: 1.2 });
     const sg = new Group(b, 11.0, 0, -9.25, 0);
-    sg.part(GEOM.rbox, 0, 0.26, 0, 2.6, 0.32, 0.8, C.sofa, { r: 0.08 });
-    sg.part(GEOM.rbox, 0, 0.6, -0.32, 2.6, 0.5, 0.18, C.sofa, { r: 0.08 });
-    sg.part(GEOM.rbox, -1.22, 0.45, 0, 0.18, 0.4, 0.8, C.sofa, { r: 0.06 });
-    sg.part(GEOM.rbox, 1.22, 0.45, 0, 0.18, 0.4, 0.8, C.sofa, { r: 0.06 });
-    sg.part(GEOM.rbox, -0.6, 0.48, -0.03, 0.9, 0.16, 0.55, '#4a5a82', { r: 0.07 });
-    sg.part(GEOM.rbox, 0.6, 0.48, -0.03, 0.9, 0.16, 0.55, '#4a5a82', { r: 0.07 });
-    sg.part(GEOM.rbox, 0.8, 0.72, -0.18, 0.38, 0.3, 0.12, '#22d3ee', { r: 0.06, rx: -0.2 });
+    if (keep('loungeSeating')) {
+      sg.part(GEOM.rbox, 0, 0.26, 0, 2.6, 0.32, 0.8, C.sofa, { r: 0.08 });
+      sg.part(GEOM.rbox, 0, 0.6, -0.32, 2.6, 0.5, 0.18, C.sofa, { r: 0.08 });
+      sg.part(GEOM.rbox, -1.22, 0.45, 0, 0.18, 0.4, 0.8, C.sofa, { r: 0.06 });
+      sg.part(GEOM.rbox, 1.22, 0.45, 0, 0.18, 0.4, 0.8, C.sofa, { r: 0.06 });
+      sg.part(GEOM.rbox, -0.6, 0.48, -0.03, 0.9, 0.16, 0.55, '#4a5a82', { r: 0.07 });
+      sg.part(GEOM.rbox, 0.6, 0.48, -0.03, 0.9, 0.16, 0.55, '#4a5a82', { r: 0.07 });
+      sg.part(GEOM.rbox, 0.8, 0.72, -0.18, 0.38, 0.3, 0.12, '#22d3ee', { r: 0.06, rx: -0.2 });
+      b.part(GEOM.rbox, 11.0, 0.36, -7.9, 1.4, 0.05, 0.7, '#e2e8f0', { r: 0.05 });
+      b.part(GEOM.box, 11.0, 0.17, -7.9, 1.2, 0.34, 0.5, '#2a3042');
+      b.part(GEOM.cyl, 10.7, 0.44, -7.9, 0.1, 0.1, 0.1, '#f472b6');
+    }
     block(sg.rect(0, 0, 2.7, 0.9), 0.15);
-    b.part(GEOM.rbox, 11.0, 0.36, -7.9, 1.4, 0.05, 0.7, '#e2e8f0', { r: 0.05 });
-    b.part(GEOM.box, 11.0, 0.17, -7.9, 1.2, 0.34, 0.5, '#2a3042');
-    b.part(GEOM.cyl, 10.7, 0.44, -7.9, 0.1, 0.1, 0.1, '#f472b6');
     block({ x0: 10.3, z0: -8.25, x1: 11.7, z1: -7.55 }, 0.12);
     plant(9.5, -9.45, 1.0, true);
     plant(12.55, -9.45, 1.0, true);
@@ -476,12 +502,12 @@ export function buildOffice(opaque: Layer, glass: Layer): OfficeInfo {
   {
     const { x, z } = ROOMS.aiCore;
     b.part(GEOM.cyl, x, 0.05, z, 3.3, 0.1, 3.3, '#151a2b');
-    b.part(GEOM.cyl, x, 0.11, z, 3.0, 0.02, 3.0, '#22d3ee', { emissive: 1.0 });
+    untoned.part(GEOM.cyl, x, 0.11, z, 3.0, 0.02, 3.0, '#22d3ee', { emissive: 1.0 });
     b.part(GEOM.cyl, x, 0.14, z, 2.86, 0.06, 2.86, '#1b2136');
     b.part(GEOM.cyl, x, 0.25, z, 1.7, 0.2, 1.7, '#232a42');
-    b.part(GEOM.cyl, x, 0.36, z, 1.5, 0.02, 1.5, '#a78bfa', { emissive: 1.4 });
+    untoned.part(GEOM.cyl, x, 0.36, z, 1.5, 0.02, 1.5, '#a78bfa', { emissive: 1.4 });
     b.part(GEOM.cyl, x, 0.62, z, 0.5, 0.5, 0.5, '#2f3756');
-    b.part(GEOM.cyl, x, 0.88, z, 0.56, 0.04, 0.56, '#22d3ee', { emissive: 2.5 });
+    untoned.part(GEOM.cyl, x, 0.88, z, 0.56, 0.04, 0.56, '#22d3ee', { emissive: 2.5 });
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
       const px = x + Math.cos(a) * 1.3, pz = z + Math.sin(a) * 1.3;
@@ -493,7 +519,7 @@ export function buildOffice(opaque: Layer, glass: Layer): OfficeInfo {
 
   // ------------------------------------------------------------------ Coffee corner
   {
-    b.part(GEOM.rbox, 8.6, 0.012, 7.4, 4.6, 0.02, 3.6, '#2b2a3f', { r: 0.3 });
+    if (theme.rugs) b.part(GEOM.rbox, 8.6, 0.012, 7.4, 4.6, 0.02, 3.6, '#2b2a3f', { r: 0.3 });
     // counter along the right edge
     b.part(GEOM.rbox, 12.55, 0.5, 6.9, 0.75, 1.0, 4.2, '#262c3e', { r: 0.04 });
     b.part(GEOM.rbox, 12.5, 1.02, 6.9, 0.85, 0.05, 4.3, '#e7e2d8', { r: 0.02 });
@@ -509,28 +535,37 @@ export function buildOffice(opaque: Layer, glass: Layer): OfficeInfo {
     }
     block({ x0: 12.15, z0: 4.8, x1: 13, z1: 9.0 }, 0.15);
     for (const sz of [5.8, 6.9, 8.0]) {
-      b.part(GEOM.cyl, 11.75, 0.38, sz, 0.06, 0.76, 0.06, '#9ca3af');
-      b.part(GEOM.cyl, 11.75, 0.02, sz, 0.36, 0.03, 0.36, '#9ca3af');
-      b.part(GEOM.cyl, 11.75, 0.78, sz, 0.4, 0.07, 0.4, '#f472b6');
+      if (keep('stools')) {
+        b.part(GEOM.cyl, 11.75, 0.38, sz, 0.06, 0.76, 0.06, '#9ca3af');
+        b.part(GEOM.cyl, 11.75, 0.02, sz, 0.36, 0.03, 0.36, '#9ca3af');
+        b.part(GEOM.cyl, 11.75, 0.78, sz, 0.4, 0.07, 0.4, '#f472b6');
+      }
       block({ x0: 11.55, z0: sz - 0.2, x1: 11.95, z1: sz + 0.2 }, 0.1);
     }
     // sofa set
+    const seating = keep('coffeeSeating');
     const sg = new Group(b, 8.6, 0, 8.75, Math.PI);
-    sg.part(GEOM.rbox, 0, 0.26, 0, 2.4, 0.32, 0.8, '#3c3a5e', { r: 0.08 });
-    sg.part(GEOM.rbox, 0, 0.6, -0.32, 2.4, 0.5, 0.18, '#3c3a5e', { r: 0.08 });
-    sg.part(GEOM.rbox, -1.12, 0.45, 0, 0.18, 0.4, 0.8, '#3c3a5e', { r: 0.06 });
-    sg.part(GEOM.rbox, 1.12, 0.45, 0, 0.18, 0.4, 0.8, '#3c3a5e', { r: 0.06 });
-    sg.part(GEOM.rbox, 0, 0.48, -0.03, 2.0, 0.16, 0.55, '#4d4a77', { r: 0.07 });
+    if (seating) {
+      sg.part(GEOM.rbox, 0, 0.26, 0, 2.4, 0.32, 0.8, '#3c3a5e', { r: 0.08 });
+      sg.part(GEOM.rbox, 0, 0.6, -0.32, 2.4, 0.5, 0.18, '#3c3a5e', { r: 0.08 });
+      sg.part(GEOM.rbox, -1.12, 0.45, 0, 0.18, 0.4, 0.8, '#3c3a5e', { r: 0.06 });
+      sg.part(GEOM.rbox, 1.12, 0.45, 0, 0.18, 0.4, 0.8, '#3c3a5e', { r: 0.06 });
+      sg.part(GEOM.rbox, 0, 0.48, -0.03, 2.0, 0.16, 0.55, '#4d4a77', { r: 0.07 });
+    }
     block(sg.rect(0, 0, 2.5, 0.9), 0.15);
     for (const [ax, yaw] of [[6.8, Math.PI / 2], [10.4, -Math.PI / 2]] as const) {
       const ag = new Group(b, ax, 0, 7.3, yaw);
-      ag.part(GEOM.rbox, 0, 0.28, 0, 0.8, 0.34, 0.8, '#7c3aed', { r: 0.1 });
-      ag.part(GEOM.rbox, 0, 0.6, -0.32, 0.8, 0.45, 0.16, '#7c3aed', { r: 0.08 });
+      if (seating) {
+        ag.part(GEOM.rbox, 0, 0.28, 0, 0.8, 0.34, 0.8, '#7c3aed', { r: 0.1 });
+        ag.part(GEOM.rbox, 0, 0.6, -0.32, 0.8, 0.45, 0.16, '#7c3aed', { r: 0.08 });
+      }
       block(ag.rect(0, 0, 0.85, 0.85), 0.12);
     }
-    b.part(GEOM.cyl, 8.6, 0.34, 7.3, 1.1, 0.05, 1.1, '#e2e8f0');
-    b.part(GEOM.cyl, 8.6, 0.17, 7.3, 0.16, 0.34, 0.16, '#334155');
-    b.part(GEOM.cyl, 8.4, 0.42, 7.2, 0.09, 0.11, 0.09, '#fbbf24');
+    if (seating) {
+      b.part(GEOM.cyl, 8.6, 0.34, 7.3, 1.1, 0.05, 1.1, '#e2e8f0');
+      b.part(GEOM.cyl, 8.6, 0.17, 7.3, 0.16, 0.34, 0.16, '#334155');
+      b.part(GEOM.cyl, 8.4, 0.42, 7.2, 0.09, 0.11, 0.09, '#fbbf24');
+    }
     block({ x0: 8.05, z0: 6.75, x1: 9.15, z1: 7.85 }, 0.12);
     plant(6.3, 9.4, 1.0, true);
     plant(12.6, 9.5, 0.9);
@@ -538,6 +573,7 @@ export function buildOffice(opaque: Layer, glass: Layer): OfficeInfo {
     light(10.0, 2.2, 7.4, '#ffb36b', 0.65, 6);
   }
 
+  for (const r of theme.blocks) block(r, 0.1);
   return { screens, chairs, quads, lights, leds, nav };
 }
 

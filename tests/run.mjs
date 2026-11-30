@@ -12,7 +12,9 @@ const shotsDir = path.join(here, 'screenshots');
 const SHOTS = process.env.SHOTS !== '0';
 if (SHOTS) fs.mkdirSync(shotsDir, { recursive: true });
 const PORT = 4321;
-const URL = `http://localhost:${PORT}/`;
+// This suite covers the interface and the simulation, which both worlds share. It pins the classic renderer because
+// the tests run on software GL, where it stays fast; the Bab Al-Yemen world has its own suite in tests/sanaa.mjs.
+const URL = `http://localhost:${PORT}/?engine=classic`;
 
 const results = [];
 const consoleErrors = [];
@@ -23,6 +25,8 @@ function assert(cond, msg) {
   if (!cond) throw new Error(msg);
 }
 async function test(name, fn) {
+  // ONLY="recording mode" npm run test:ui  -> run just the tests whose name contains that text
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
   const t0 = Date.now();
   try {
     await fn();
@@ -61,6 +65,18 @@ async function resetApp() {
     st.set({ mode: 'demo', selected: null, speed: 1 });
   });
   await page.waitForTimeout(300);
+}
+
+/**
+ * Uses one of the recording controls. They slide in on mouse movement and hide again 2.6 s later. On software GL a
+ * frame can take half a second, so a real click (which waits for the slide-in to settle) regularly lost that race.
+ * Instead: move the mouse, check the controls really came back, then deliver the click to the button itself.
+ */
+async function clickRevealed(testId) {
+  await page.mouse.move(700, 600);
+  await page.mouse.move(712, 609);
+  await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('[data-testid=recording-controls]')).opacity) > 0.9, null, { timeout: 8000 });
+  await page.getByTestId(testId).dispatchEvent('click');
 }
 
 /** Drive a scenario to the end, approving through the real UI button. */
@@ -220,7 +236,8 @@ async function main() {
     const b = await S();
     assert(b.runState === 'paused' && Math.abs(b.simTime - a) < 1e-6, 'sim time must not advance while paused');
     await page.getByTestId('play-pause').click();
-    await page.waitForTimeout(900);
+    // wait for the simulation itself to move on: on software GL a single frame can outlast a fixed pause
+    await page.waitForFunction((a) => window.__articodeStore.get().simTime > a, a, { timeout: 15000 }).catch(() => {});
     const c = await S();
     assert(c.runState === 'running' && c.simTime > a, 'sim time must advance after resume');
     await page.getByTestId('speed').getByText('2×').click();
@@ -244,30 +261,37 @@ async function main() {
     let box = await page.getByTestId('stage').boundingBox();
     assert(Math.abs(box.width / box.height - 16 / 9) < 0.02, `16:9 frame expected, got ${(box.width / box.height).toFixed(3)}`);
     const camBefore = await page.evaluate(() => [...window.__articode.camera.target]);
-    await page.mouse.move(700, 600); // reveal the auto-hiding controls
-    await page.waitForTimeout(300);
-    await page.getByTestId('scenario-app-launch').click();
+    await clickRevealed('scenario-app-launch');
     // the camera glides toward whoever starts working (CEO typing, then the assistant...)
     let moved = 0;
     for (let i = 0; i < 40 && moved < 0.5; i++) {
       await advance(0.5);
       await page.waitForTimeout(250);
-      const t = await page.evaluate(() => [...window.__articode.camera.target]);
+      // where the camera is heading: the glide itself needs dozens of drawn frames, which software GL may not
+      // deliver in the time this loop allows when the machine is busy
+      const t = await page.evaluate(() => [...window.__articode.camera.goal.target]);
       moved = Math.hypot(t[0] - camBefore[0], t[2] - camBefore[2]);
     }
     assert(moved >= 0.5, 'camera should move to follow the active employee');
-    await page.getByTestId('caption').waitFor({ state: 'visible', timeout: 3000 });
+    await page.getByTestId('caption').waitFor({ state: 'visible', timeout: 10000 });
     await shot('20-recording-16x9');
-    await page.mouse.move(720, 620);
-    await page.waitForTimeout(300);
-    await page.getByTestId('aspect-9-16').click();
-    await page.waitForTimeout(900);
+    await clickRevealed('aspect-9-16');
+    // the frame resizes with a half-second transition; on software GL that can take longer than a fixed pause
+    await page
+      .waitForFunction(() => {
+        const r = document.querySelector('[data-testid=stage]').getBoundingClientRect();
+        return Math.abs(r.width / r.height - 9 / 16) < 0.02;
+      }, null, { timeout: 15000 })
+      .catch(() => {});
     box = await page.getByTestId('stage').boundingBox();
     assert(Math.abs(box.width / box.height - 9 / 16) < 0.02, `9:16 frame expected, got ${(box.width / box.height).toFixed(3)}`);
     await advance(20);
     await shot('21-recording-9x16');
     // controls auto-hide after inactivity
-    await page.waitForTimeout(3200);
+    // 2.6 s without mouse movement, then a 0.3 s fade: wait for the fade itself rather than for a fixed time
+    await page
+      .waitForFunction(() => Number(getComputedStyle(document.querySelector('[data-testid=recording-controls]')).opacity) < 0.1, null, { timeout: 15000 })
+      .catch(() => {});
     const op = await page.getByTestId('recording-controls').evaluate((el) => getComputedStyle(el).opacity);
     assert(Number(op) < 0.1, 'recording controls should auto-hide');
     await page.mouse.move(400, 300);

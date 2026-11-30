@@ -36,6 +36,11 @@ interface Char {
   type: number;
   talk: number;
   think: number;
+  /** on a phone call (sales, while working) */
+  phone: number;
+  /** hand-over gesture: seconds left, and how long it runs */
+  give: number;
+  giveDur: number;
   colors: {
     skin: Vec3; hair: Vec3; shirt: Vec3; pants: Vec3; blazer: Vec3 | null; shoe: Vec3; dept: Vec3; dark: Vec3;
   };
@@ -80,6 +85,9 @@ export class World {
         seed: i * 1.37 + 0.5,
         t: i,
         celebrate: 0,
+        phone: 0,
+        give: 0,
+        giveDur: 1,
         blinkAt: 1 + i * 0.37,
         type: 0,
         talk: 0,
@@ -207,6 +215,13 @@ export class World {
     if (c) c.celebrate = dur;
   }
 
+  /** The reach-out of someone handing work over: played when a task, brief or result leaves this person. */
+  give(id: string, dur = 0.9) {
+    const c = this.chars.get(id);
+    if (!c) return;
+    c.give = c.giveDur = dur;
+  }
+
   /** world-space point above the head (for bubbles & orbs) */
   anchor(id: string, dy = 0): Vec3 {
     const c = this.chars.get(id);
@@ -234,6 +249,10 @@ export class World {
       c.type = damp(c.type, c.sit > 0.5 && c.seat === c.home ? isType : 0, 6, dt);
       c.talk = damp(c.talk, isTalk, 6, dt);
       c.think = damp(c.think, isThink && !isTalk ? 1 : 0, 5, dt);
+      // sales people spend part of their working time on calls: in stretches, each on their own rhythm
+      const onCall = status === 'working' && c.def.dept === 'sales' && c.sit > 0.5 && c.seat === c.home && (this.simTime * 0.05 + c.seed * 0.37) % 1 < 0.42;
+      c.phone = damp(c.phone, onCall ? 1 : 0, 5, dt);
+      if (c.give > 0) c.give = Math.max(0, c.give - simDt);
       if (c.celebrate > 0) c.celebrate = Math.max(0, c.celebrate - simDt);
     }
     // chairs follow occupants
@@ -337,16 +356,17 @@ export class World {
     const metal = col('#9aa3b5'), dark = col('#1f2433');
     for (const ch of this.office.chairs) {
       const backC = col(ch.back);
-      const seatC = ch.style === 'meeting' ? col('#f1f2f6') : ch.style === 'exec' ? col('#15171d') : dark;
+      const seatC = ch.seat ? col(ch.seat) : ch.style === 'meeting' ? col('#f1f2f6') : ch.style === 'exec' ? col('#15171d') : dark;
+      const frameC = ch.frame ? col(ch.frame) : metal;
       mat4.fromRT(m0, ch.cx, 0, ch.cz, 0, ch.cyaw, 0);
       const big = ch.style === 'exec' ? 1.15 : 1;
       // base star
       local(m1, m0, 0, 0.05, 0, 0, 0, 0);
-      bx.push(m1, 0.54 * big, 0.04, 0.06, metal, 1, 0, MAT.std, 0, 0, 0, 0, 0);
+      bx.push(m1, 0.54 * big, 0.04, 0.06, frameC, 1, 0, MAT.std, 0, 0, 0, 0, 0);
       local(m1, m0, 0, 0.05, 0, 0, Math.PI / 2, 0);
-      bx.push(m1, 0.54 * big, 0.04, 0.06, metal, 1, 0, MAT.std, 0, 0, 0, 0, 0);
+      bx.push(m1, 0.54 * big, 0.04, 0.06, frameC, 1, 0, MAT.std, 0, 0, 0, 0, 0);
       local(m1, m0, 0, 0.24, 0, 0, 0, 0);
-      cy.push(m1, 0.06, 0.36, 0.06, metal, 1, 0, MAT.std, 0, 0, 0, 0, 0);
+      cy.push(m1, 0.06, 0.36, 0.06, frameC, 1, 0, MAT.std, 0, 0, 0, 0, 0);
       local(m1, m0, 0, 0.44, 0, 0, 0, 0);
       rb.push(m1, 0.48 * big, 0.08, 0.46 * big, seatC, 1, 0.035, MAT.std, 0, 0, 0, 0, 0);
       local(m1, m0, 0, 0.78 * big, -0.23 * big, -0.12, 0, 0);
@@ -356,7 +376,7 @@ export class World {
           local(m1, m0, sx * 0.25 * big, 0.6, 0.02, 0, 0, 0);
           rb.push(m1, 0.05, 0.04, 0.26, dark, 1, 0.015, MAT.std, 0, 0, 0, 0, 0);
           local(m1, m0, sx * 0.25 * big, 0.52, -0.06, 0, 0, 0);
-          bx.push(m1, 0.03, 0.14, 0.03, metal, 1, 0, MAT.std, 0, 0, 0, 0, 0);
+          bx.push(m1, 0.03, 0.14, 0.03, frameC, 1, 0, MAT.std, 0, 0, 0, 0, 0);
         }
       }
     }
@@ -435,6 +455,18 @@ export class World {
         a = lerp(a, -1.25, c.think);
         b = lerp(b, -1.95, c.think);
         rzA = lerp(rzA, side * 0.32, c.think);
+        // on a call: phone held to the ear
+        // (upper arm raised level, forearm folded up and back: the hand ends beside the ear, not at the chin)
+        a = lerp(a, -1.5, c.phone);
+        b = lerp(b, -2.15, c.phone);
+        rzA = lerp(rzA, side * 0.2, c.phone);
+        // handing work over: the arm reaches out and comes back
+        if (c.give > 0) {
+          const g = Math.sin(Math.PI * (1 - c.give / c.giveDur));
+          a = lerp(a, -1.5, g);
+          b = lerp(b, -0.25, g);
+          rzA = lerp(rzA, side * 0.05, g);
+        }
       }
       if (celebrating) {
         a = -2.75 + Math.sin(t * 12 + side) * 0.15;
@@ -449,15 +481,19 @@ export class World {
       rb.push(mT, 0.1, 0.22, 0.105, C.blazer ? C.blazer : mixColor(torsoC, [0, 0, 0], 0.12), 1, 0.045, MAT.std, 0, 0, 0, 0, 0);
       local(mT, m3, 0, -0.225, 0);
       sp.push(mT, 0.11, 0.11, 0.11, C.skin, 1, 0, MAT.std, 0, 0, 0, 0, 0);
+      if (isR && c.phone > 0.5) {
+        local(mT, m3, 0.035, -0.25, 0);
+        rb.push(mT, 0.03, 0.15, 0.075, C.dark, 1, 0.01, MAT.std, 0, 0, 0, 0, 0);
+      }
     }
 
     // ---- head
     const headYaw =
       Math.sin(t * 0.37 + c.seed) * 0.35 * (1 - c.type) * (1 - walk) * (1 - c.think) + Math.sin(t * 2.2) * 0.05 * c.talk;
-    const headPitch = c.type * 0.12 + c.think * -0.12 + Math.sin(t * 4.5) * 0.06 * c.talk - celebrating * 0.2;
+    const headPitch = c.type * 0.12 * (1 - c.phone) + c.think * -0.12 + Math.sin(t * 4.5) * 0.06 * c.talk - celebrating * 0.2;
     local(m2, m1, 0, 0.53, 0); // neck
     cy.push(m2, 0.12, 0.08, 0.12, C.skin, 1, 0, MAT.std, 0, 0, 0, 0, 0);
-    local(m2, m1, 0, 0.7, 0.01, headPitch - lean * 0.6, headYaw, c.think * 0.12);
+    local(m2, m1, 0, 0.7, 0.01, headPitch - lean * 0.6, headYaw, c.think * 0.12 - c.phone * 0.14);
     sp.push(m2, 0.42, 0.4, 0.4, C.skin, 1, 0, MAT.std, 0, 0, 0, 0, 0);
     // eyes (blink)
     let blink = 1;
@@ -473,7 +509,9 @@ export class World {
       sp.push(m3, 0.06, 0.035, 0.03, mixColor(C.skin, col('#f87171'), 0.35), 1, 0, MAT.std, 0, 0, 0, 0, 0);
     }
     // mouth
-    const mouthOpen = c.talk * (0.5 + 0.5 * Math.abs(Math.sin(t * 11)));
+    // someone on a call speaks in phrases, with pauses to listen
+    const speaking = Math.max(c.talk, c.phone * (Math.sin(t * 0.9 + c.seed) > -0.2 ? 0.8 : 0));
+    const mouthOpen = speaking * (0.5 + 0.5 * Math.abs(Math.sin(t * 11)));
     local(m3, m2, 0, -0.085, 0.188);
     rb.push(m3, 0.08 - mouthOpen * 0.02, 0.018 + mouthOpen * 0.03, 0.02, col('#5b1f24'), 1, 0.008, MAT.std, 0, 0, 0, 0, 0);
     this.hair(L, m2, look.hairStyle, C.hair, look.beard ?? false);

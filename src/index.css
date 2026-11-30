@@ -166,6 +166,13 @@
       radial-gradient(ellipse 50% 40% at 85% 20%, rgb(34 211 238 / 0.1), transparent 70%),
       linear-gradient(180deg, #070b19 0%, #060914 60%, #04060d 100%);
   }
+  /* Bab Al-Yemen world: sand behind the canvas, and a much lighter vignette over a daylight scene */
+  .stage-bg-sanaa {
+    background: #b59c78;
+  }
+  [data-scene='sanaa'] .vignette {
+    opacity: 0.35;
+  }
   .vignette {
     background: radial-gradient(ellipse at center, transparent 55%, rgb(0 0 0 / 0.55) 100%);
   }

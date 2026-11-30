@@ -153,6 +153,12 @@ export function overview() {
   engine().applyOverview(false);
 }
 
+/** Steps through the outside views of the Sana'a world: Bab Al-Yemen and the district, the souq facade, back to the office. */
+export function district() {
+  const e = engine();
+  e.applyView(e.view === 'office' ? 'district' : e.view === 'district' ? 'street' : 'office');
+}
+
 export function setMode(mode: 'demo' | 'live') {
   const s = store.get();
   if (s.mode === mode) return;

@@ -1,5 +1,6 @@
-import { LuCrosshair, LuPause, LuPlay, LuRotateCcw, LuScanEye } from 'react-icons/lu';
-import { overview, restart, setSpeed, startScenario, togglePause } from '../sim/controller';
+import { LuCrosshair, LuLandmark, LuPause, LuPlay, LuRotateCcw, LuScanEye } from 'react-icons/lu';
+import { district, overview, restart, setSpeed, startScenario, togglePause } from '../sim/controller';
+import { SCENE } from '../sim/scene';
 import { SCENARIOS } from '../sim/scenarios';
 import { store, useStore } from '../sim/store';
 import { cx } from './common';
@@ -74,6 +75,11 @@ export function ControlDock() {
         <button onClick={overview} className="btn h-10 w-10 rounded-xl p-0!" title="عرض المكتب كاملاً" aria-label="عرض المكتب كاملاً">
           <LuScanEye className="text-lg" />
         </button>
+        {SCENE === 'sanaa' && (
+          <button onClick={district} className="btn h-10 w-10 rounded-xl p-0!" title="جولة خارجية: باب اليمن والحي، ثم واجهة السوق، ثم المكتب (B)" aria-label="جولة خارجية: باب اليمن وواجهة السوق" data-testid="district-view">
+            <LuLandmark className="text-lg" />
+          </button>
+        )}
       </div>
     </div>
   );

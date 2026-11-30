@@ -2,6 +2,7 @@ import { useState, type ChangeEvent, type KeyboardEvent, type MouseEvent } from 
 import { LuKeyRound, LuServer, LuX } from 'react-icons/lu';
 import { connectServer } from '../sim/serverBridge';
 import { testConnection } from '../sim/live';
+import { SCENE, setScene } from '../sim/scene';
 import { saveLive, saveServer, store, useStore } from '../sim/store';
 import { cx, usePresence } from './common';
 
@@ -110,6 +111,7 @@ function Inner({ leaving }: { leaving: boolean }) {
           <Toggle on={ui.captions} onChange={(v) => store.ui({ captions: v })} label="عناوين توضيحية أسفل الشاشة" hint="تشرح ما يحدث في كل مرحلة أثناء التصوير" />
           <Toggle on={ui.autoApprove} onChange={(v) => store.ui({ autoApprove: v })} label="الموافقة التلقائية" hint="تعتمد طلبات الموافقة بعد 4 ثوانٍ (مفيد للتصوير المنفرد)" testId="auto-approve" />
           <Toggle on={ui.quality === 'high'} onChange={(v) => store.ui({ quality: v ? 'high' : 'balanced' })} label="جودة عالية (Retina)" hint="أوقفها إذا كان الجهاز بطيئاً أثناء التسجيل" />
+          <Toggle on={SCENE === 'sanaa'} onChange={(v) => setScene(v ? 'sanaa' : 'classic')} label="عالم باب اليمن (صنعاء القديمة)" hint="أوقفه للعودة إلى المكتب الكلاسيكي. يعيد تحميل الصفحة" testId="scene-sanaa" />
         </section>
 
         <div className="mt-6 rounded-2xl border border-white/8 bg-white/[0.02] p-4 text-[11.5px] leading-6 text-slate-400">
@@ -123,6 +125,7 @@ function Inner({ leaving }: { leaving: boolean }) {
             <span><kbd className="num">F</kbd> ملء الشاشة</span>
             <span><kbd className="num">H</kbd> إخفاء الأدوات</span>
             <span><kbd className="num">A</kbd> تبديل 16:9 / 9:16</span>
+            <span><kbd className="num">B</kbd> باب اليمن والحي</span>
             <span><kbd className="num">C</kbd> التركيز التلقائي</span>
             <span><kbd className="num">O</kbd> عرض المكتب كاملاً</span>
             <span><kbd className="num">Esc</kbd> خروج / إغلاق</span>

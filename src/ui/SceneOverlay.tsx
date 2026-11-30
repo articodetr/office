@@ -22,10 +22,18 @@ const ROOM_LABELS: { key: string; text: string; p: [number, number, number]; col
 export function SceneOverlay({ engine, recording, portrait }: { engine: OfficeEngine | null; recording: boolean; portrait?: boolean }) {
   const anchors = useRef(new Map<string, Anchor>());
   const bubbles = useRef(new Map<string, HTMLElement>());
+  const root = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!engine) return;
     return engine.onFrame((e) => {
+      // from afar the building is shown closed: name tags and room labels would float over its roof
+      const hidden = e.exterior ? '1' : '0';
+      if (root.current && root.current.dataset.hidden !== hidden) {
+        root.current.dataset.hidden = hidden;
+        root.current.style.display = e.exterior ? 'none' : '';
+      }
+      if (e.exterior) return;
       const ppu = e.pxPerUnit();
       const k = clamp(0.55 + ppu / 170, 0.72, 1.3) * (recording ? (portrait ? 1.3 : 1.08) : 1);
       const simTime = store.get().simTime;
@@ -70,7 +78,7 @@ export function SceneOverlay({ engine, recording, portrait }: { engine: OfficeEn
   };
 
   return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden" dir="rtl">
+    <div ref={root} className="pointer-events-none absolute inset-0 overflow-hidden" dir="rtl">
       {ROOM_LABELS.map((r) => (
         <div key={r.key} ref={reg('room-' + r.key, { kind: 'fixed', p: r.p })} className="absolute left-0 top-0 origin-bottom will-change-transform">
           <div className="whitespace-nowrap rounded-full border px-3 py-1 text-[11px] font-semibold tracking-wide backdrop-blur-md" style={{ color: r.color, borderColor: r.color + '40', background: 'rgba(8,12,26,.55)' }}>

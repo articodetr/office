@@ -2,18 +2,18 @@
 const FONT_LATIN = '"Space Grotesk", "IBM Plex Sans Arabic", "Segoe UI", system-ui, sans-serif';
 const FONT_AR = '"IBM Plex Sans Arabic", "Segoe UI", "Noto Sans Arabic", "DejaVu Sans", system-ui, sans-serif';
 
-function mark(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
+function mark(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, sanaa = false) {
   // Stylised "A" built from two strokes + code chevron
   const g = ctx.createLinearGradient(x, y, x + s, y + s);
   g.addColorStop(0, '#22d3ee');
-  g.addColorStop(1, '#a78bfa');
+  g.addColorStop(1, sanaa ? '#e8b530' : '#a78bfa');
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.strokeStyle = g;
   ctx.lineWidth = s * 0.13;
-  ctx.shadowColor = '#22d3ee';
-  ctx.shadowBlur = s * 0.25;
+  ctx.shadowColor = sanaa ? 'rgba(0,0,0,0.55)' : '#22d3ee';
+  ctx.shadowBlur = s * (sanaa ? 0.05 : 0.25);
   ctx.beginPath();
   ctx.moveTo(x + s * 0.12, y + s * 0.92);
   ctx.lineTo(x + s * 0.5, y + s * 0.08);
@@ -31,11 +31,36 @@ function mark(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
   ctx.restore();
 }
 
-export function drawLogo(withPlate = false): HTMLCanvasElement {
+/**
+ * `sanaa` draws the house version for the Bab Al-Yemen world: the same mark in the two brand colours (cyan and gold),
+ * cream lettering and a brass rule, made to sit on dark timber instead of glowing like neon.
+ */
+export function drawLogo(withPlate = false, sanaa = false): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = 1024;
   c.height = 320;
   const ctx = c.getContext('2d')!;
+  if (sanaa) {
+    ctx.strokeStyle = '#c9a24a';
+    ctx.lineWidth = 7;
+    ctx.strokeRect(14, 14, c.width - 28, c.height - 28);
+    ctx.lineWidth = 2;
+    ctx.strokeRect(27, 27, c.width - 54, c.height - 54);
+    mark(ctx, 78, 62, 196, true);
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = '#f6efe0';
+    ctx.font = `700 146px ${FONT_LATIN}`;
+    ctx.textBaseline = 'alphabetic';
+    ctx.direction = 'ltr';
+    ctx.fillText('ArtiCode', 304, 198);
+    ctx.font = `600 42px ${FONT_LATIN}`;
+    ctx.fillStyle = '#e8c877';
+    ctx.fillText('A I   C O M P A N Y', 310, 258);
+    ctx.restore();
+    return c;
+  }
   if (withPlate) {
     const r = 40;
     ctx.fillStyle = 'rgba(8,12,28,0.92)';

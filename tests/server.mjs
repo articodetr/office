@@ -309,7 +309,8 @@ async function main() {
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
   await page.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
-  await page.goto(appUrl(`/?token=${TOKEN}`));
+  // classic renderer: quick on software GL (see tests/sanaa.mjs for the Bab Al-Yemen world)
+  await page.goto(appUrl(`/?token=${TOKEN}&engine=classic`));
   await page.waitForFunction(() => window.__articodeStore?.get().server.status === 'online', null, { timeout: 15000 });
   await page.evaluate(() => window.__articodeStore.ui({ quality: 'balanced' }));
 
